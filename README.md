@@ -1,80 +1,32 @@
-# 📊 Are the Campaigns Working?
+# 📊 Campaign Budget Agent
 
-**An AI agent that decides where the next marketing dollar should go.**
+**An LLM-driven agent that recommends which ads to fund, where to run them, and how to split each client's budget.**
 
-Built for **HackerRank Orchestrate · December-26 Edition** (24-hour agent hackathon).
-
----
-
-## 🎯 The Problem
-
-It's budget review day at a marketing agency. One ad gets the most clicks, another drives more fulfilled orders, and the latest results from a third market are still coming in. Clients want to know **where their next dollar should go**.
-
-Across **30 client campaigns**, each with multiple ads (and each ad with several copy, image, or video variants), every client has:
-
-- A fixed **budget**
-- A **primary metric** to improve (e.g. qualified downloads)
-- A **guardrail metric** to protect (e.g. returns ≤ 8%, cost per download within a limit)
-
-This agent recommends **which ads to fund, where to run them, and how to split the budget**. It can also suggest a **creative edit or an A/B test**. When the evidence doesn't support spending, it **leaves budget unallocated** and explains what would change the plan.
+Built for **HackerRank Orchestrate · December-26 Edition** ("Are the Campaigns Working?").
 
 ---
 
-## ✨ Key Features
+## 🎯 Problem
 
-- 🔍 **Evidence-first reasoning.** Every recommendation is backed by retrieved data, not guesses.
-- 🛡️ **Guardrail-aware allocation.** Never trades the protected metric for the primary one.
-- 🖼️ **Creative inspection.** Reads copy, images, and video details that could change the decision (VLM-powered).
-- 🧪 **Test proposals.** Suggests experiments when comparisons are weak or missing.
-- 💤 **Honest abstention.** Unsupported spend stays unallocated, with a clear "what would change this" note.
-- ✅ **Built-in evaluator.** Evals check retrieval, comparison validity, and constraint adherence.
+An agency manages 30 client campaigns. Each campaign has several ads, and each ad can have different copy, image, or video variants. Every client has:
+
+- a fixed **budget**
+- a **primary metric** to improve
+- a **guardrail metric** to protect (for example, returns at or below 8%, or cost per download within a limit)
+
+The agent decides where the next dollar goes. When the evidence doesn't support spending, it **leaves budget unallocated** and explains what would change the plan.
 
 ---
 
-## 🏗️ Architecture
+## ✨ What the Agent Does
 
-```
-┌────────────────────┐
-│ marketing_requests │
-│       .csv         │
-└─────────┬──────────┘
-          ▼
-┌─────────────────────────────────────────────┐
-│                   AGENT                     │
-│                                             │
-│   ┌──────────┐ ┌───────────┐ ┌───────────┐  │
-│   │  Brief   │ │Performance│ │ Creative  │  │
-│   │Retriever │ │  Query    │ │ Inspector │  │
-│   └────┬─────┘ └─────┬─────┘ └─────┬─────┘  │
-│        └─────────────┼─────────────┘        │
-│                      ▼                      │
-│            Planner / Reasoner (LLM)         │
-│   comparisons → claims → budget split       │
-└─────────────────────┬───────────────────────┘
-                      ▼
-              ┌──────────────┐        ┌────────────────┐
-              │  output.csv  │───────▶│   EVALUATOR    │
-              └──────────────┘        │ evidence · logic│
-                                      │ · constraints   │
-                                      └────────────────┘
-```
-
-### Agent tools
-
-| Tool | Purpose |
-|------|---------|
-| `get_client_brief` | Retrieves the client's goal, budget, primary metric, and guardrail |
-| `query_performance` | Queries ad/variant performance across channels and markets |
-| `inspect_creative` | Examines copy, image, and video assets for decision-relevant details |
-| `propose_test` | Suggests an experiment when evidence is insufficient or comparisons are unfair |
-
-### Evaluator
-
-The evaluation workflow scores the **whole agent**, not only the final answer:
-
-1. **Evidence retrieved.** Did the agent pull the right data before deciding?
-2. **Comparison validity.** Do comparisons support the claims made (comparable spend, sample size, time window, market)?
-3. **Constraint adherence.** Does the final plan stay within budget and respect the guardrail metric?
+- Ranks ads by **cost per outcome** and **net return**
+- Enforces **eligibility**, **scope caps**, and **leftover budget rules**
+- Respects the client's guardrail metric when allocating
+- Retrieves the client brief, queries performance, and inspects creative details before deciding
+- Uses comparisons where relevant, or proposes what to test next
+- Recommends creative edits or tests when useful
+- Uses exact `Decimal` arithmetic (`ROUND_HALF_UP`) so budgets add up correctly
 
 ---
 
@@ -83,18 +35,40 @@ The evaluation workflow scores the **whole agent**, not only the final answer:
 ```
 .
 ├── code/
-│   ├── agent/            # Agent loop, planner, prompts
-│   ├── tools/            # Brief, performance, and creative tools
-│   ├── evaluator/        # Eval suite and scoring
-│   ├── main.py           # Runs all requests → output.csv
-│   └── requirements.txt
-├── dataset/
-│   ├── marketing_requests.csv
-│   └── media/            # Local images / video assets
-├── problem_statement.md  # Exact output.csv schema
-├── output.csv            # Generated predictions
-└── README.md
+│   ├── agent.py            # LLM-driven agent and its five function tools
+│   ├── tools.py            # CampaignData and CampaignTools (data access + tool logic)
+│   ├── evaluator.py        # Evaluation workflow for the whole agent
+│   └── requirements.txt    # Python dependencies
+├── output.csv              # Agent predictions for all requests
+├── README.md
+├── LICENSE
+└── .gitignore
 ```
+
+> The input dataset (`marketing_requests.csv`) and media files are provided by the challenge and are not stored in this repo.
+
+---
+
+## 🏗️ How It Works
+
+1. **Read** each request from `marketing_requests.csv`.
+2. **Retrieve evidence** through the agent's function tools: client brief, ad performance, and creative details.
+3. **Reason** with the LLM over the retrieved evidence to compare ads and build a plan.
+4. **Validate** the plan against budget, eligibility, scope caps, and the guardrail metric.
+5. **Write** one row per request to `output.csv`.
+
+### Output columns
+
+| Column | Meaning |
+|--------|---------|
+| `case_id` | Request identifier |
+| `allocations_json` | Which ads get funded, where, and how much |
+| `unallocated_budget_usd` | Budget intentionally left unspent |
+| `decision_metrics_json` | Metrics behind the decision |
+| `comparisons_json` | Comparisons used to support claims |
+| `evidence_refs_json` | References to the evidence retrieved |
+| `rationale` | Plain-language explanation |
+| `creative_recommendations_json` | Suggested creative edits or tests |
 
 ---
 
@@ -103,89 +77,68 @@ The evaluation workflow scores the **whole agent**, not only the final answer:
 ### Prerequisites
 
 - Python 3.10+
-- An API key for your chosen LLM / VLM provider
+- An OpenAI API key
 
-### Installation
+### Install
 
 ```bash
-git clone <your-repo-url>
-cd <your-repo-name>
-
-python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
-
+git clone https://github.com/himshreyamondal-code/campaign-budget-agent.git
+cd campaign-budget-agent
 pip install -r code/requirements.txt
 ```
 
-### Configuration
+### Configure
+
+Set your API key as an environment variable. Never commit it.
 
 ```bash
-cp .env.example .env
-# then add your API key(s):
-# LLM_API_KEY=your_key_here
+# macOS / Linux
+export OPENAI_API_KEY="your_key_here"
+
+# Windows (PowerShell)
+$env:OPENAI_API_KEY="your_key_here"
 ```
 
 ### Run the agent
 
 ```bash
-python code/main.py \
-  --input dataset/marketing_requests.csv \
-  --output output.csv
+python code/agent.py   # CHECK: adjust if you pass input/output arguments
 ```
 
-### Run the evaluations
+### Run the evaluator
 
 ```bash
-python code/evaluator/run_evals.py
+python code/evaluator.py   # CHECK: adjust if needed
 ```
 
 ---
 
-## 📤 Output
+## ✅ Evaluation
 
-The agent writes `output.csv` following the exact schema defined in [`problem_statement.md`](./problem_statement.md). Each row contains the funding decision, targeting, budget split, and optional creative or test recommendation for one request.
+`evaluator.py` checks the whole agent, not only the final answer:
 
----
-
-## 🧠 Approach & Design Decisions
-
-- **Retrieve before reasoning.** The agent gathers the brief, performance, and creative evidence first, then plans.
-- **No hardcoded answers.** There are no test labels, file-specific rules, or regex-only shortcuts. Decisions come from LLM/VLM reasoning over retrieved data.
-- **Guardrails as hard constraints.** Candidate allocations that violate the client's limit are rejected before output.
-- **Fair comparisons only.** The agent flags mismatched spend levels, tiny samples, and incomplete results (e.g. a market whose data is still arriving) instead of over-trusting them.
-- **Abstain when unsure.** Leaving budget unallocated is a valid and often correct outcome.
+- **Evidence:** did the agent retrieve what it needed before deciding?
+- **Comparisons:** do the comparisons support the claims made?
+- **Constraints:** does the final plan stay within the client's budget and limits?
 
 ---
 
-## ✅ Requirements Checklist
+## 🧠 Design Decisions
 
-- [x] Reads the provided CSV files and local media files
-- [x] Produces `output.csv` with the exact schema in `problem_statement.md`
-- [x] Includes an evaluation workflow
-- [x] No hardcoded test labels or file-specific answers
-
----
-
-## 📦 Submission Artifacts
-
-1. **Code zip.** The `code/` directory (excluding virtualenvs, `node_modules`, build artifacts, `data/`, and `dataset/`)
-2. **Predictions CSV.** The populated `output.csv`
-3. **Chat transcript zip.** `log.txt` plus raw agent traces
+- **Evidence before decisions.** The agent retrieves data first, then plans.
+- **No hardcoded answers.** Decisions come from LLM reasoning over retrieved data, not test labels or file-specific rules.
+- **Abstain when unsure.** Unallocated budget is a valid, often correct outcome.
+- **Exact money math.** `Decimal` avoids floating-point rounding errors.
 
 ---
 
 ## 🔮 Future Work
 
 - Confidence intervals on ad-level comparisons
-- Automated A/B test design with power analysis
+- Power analysis for proposed A/B tests
 - Multi-period budget pacing
-- Human-in-the-loop approval for large reallocations
 
 ---
-
-## 🙌 Acknowledgements
-
-Built for the **HackerRank Orchestrate** hackathon, December-26 edition.
 
 ## 📄 License
 
